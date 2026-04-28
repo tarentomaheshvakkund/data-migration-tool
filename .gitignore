@@ -1,0 +1,55 @@
+# Build output
+target/
+build/
+out/
+bin/
+
+# Maven
+.mvn/
+mvnw
+mvnw.cmd
+dependency-reduced-pom.xml
+
+# IDE - IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# IDE - VS Code
+.vscode/
+
+# IDE - Eclipse
+.classpath
+.project
+.settings/
+.factorypath
+
+# Metals (Scala/Java LSP)
+.metals/
+.bloop/
+metals.sbt
+
+# Claude / AI tooling
+.claude/
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env / secrets
+.env
+*.env.local
+
+# Temp files
+*.tmp
+*.swp
+*~
+
+# Test outputs
+surefire-reports/
+*.iml

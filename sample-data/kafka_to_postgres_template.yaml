@@ -1,0 +1,87 @@
+sourceType: KAFKA
+
+kafkaSource:
+  topic: records-events
+  groupId: data-migration-consumer
+  maxMessages: 0          # 0 = consume all available messages
+  pollTimeoutMs: 5000
+  fromBeginning: true
+  fromTimestamp: "2026-04-13"              # consume from this date (inclusive, UTC)
+  toTimestamp: "2026-04-13T23:59:59"       # consume up to this datetime (inclusive, UTC)
+  # When fromTimestamp is set, it overrides fromBeginning.
+  # Accepts ISO-8601 date (yyyy-MM-dd) or datetime (yyyy-MM-ddTHH:mm:ss).
+
+targetType: DATABASE
+tableName: records
+operation: UPSERT
+batchSize: 10000
+
+# sourceField  = Kafka JSON key (what comes IN from Kafka)
+# targetField  = PostgreSQL column (what goes OUT to DB)
+# If only one is specified the other defaults to the same value.
+
+columns:
+  - targetField: id
+    sourceField: id
+    type: STRING
+    primaryKey: true
+  - targetField: name
+    sourceField: name
+    type: STRING
+  - targetField: description
+    sourceField: description
+    type: STRING
+  - targetField: category
+    sourceField: category
+    type: STRING
+  - targetField: status
+    sourceField: status
+    type: STRING
+  - targetField: source
+    sourceField: source
+    type: STRING
+  - targetField: department
+    sourceField: department
+    type: STRING
+  - targetField: region
+    sourceField: region
+    type: STRING
+  - targetField: priority
+    sourceField: priority
+    type: STRING
+  - targetField: type
+    sourceField: type
+    type: STRING
+  - targetField: owner
+    sourceField: owner
+    type: STRING
+  - targetField: email
+    sourceField: email
+    type: STRING
+  - targetField: phone
+    sourceField: phone
+    type: STRING
+  - targetField: metadata
+    sourceField: metadata
+    type: JSON
+  - targetField: attributes
+    sourceField: attributes
+    type: JSON
+  - targetField: configuration
+    sourceField: configuration
+    type: JSON
+  - targetField: tags
+    sourceField: tags
+    type: JSON
+  - targetField: notes
+    sourceField: notes
+    type: STRING
+  - targetField: active
+    sourceField: active
+    type: BOOLEAN
+  - targetField: created_at
+    sourceField: created_at
+    type: TIMESTAMP
+  - targetField: updated_at
+    sourceField: updated_at
+    type: TIMESTAMP

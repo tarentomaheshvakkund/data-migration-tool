@@ -1,0 +1,52 @@
+targetType: KAFKA
+batchSize: 50000
+kafka:
+  topic: records-events
+  keyField: id
+  eventType: RECORD_CREATED
+  wrapperFields:
+    source: data-migration-tool
+    version: "1.0"
+columns:
+  - targetField: id
+    type: STRING
+  - targetField: name
+    type: STRING
+  - targetField: description
+    type: STRING
+  - targetField: category
+    type: STRING
+  - targetField: status
+    type: STRING
+  - targetField: source
+    type: STRING
+  - targetField: department
+    type: STRING
+  - targetField: region
+    type: STRING
+  - targetField: priority
+    type: STRING
+  - targetField: type
+    type: STRING
+  - targetField: owner
+    type: STRING
+  - targetField: email
+    type: STRING
+  - targetField: phone
+    type: STRING
+  - targetField: metadata
+    type: JSON
+  - targetField: attributes
+    type: JSON
+  - targetField: configuration
+    type: JSON
+  - targetField: tags
+    type: JSON
+  - targetField: notes
+    type: STRING
+  - targetField: active
+    type: BOOLEAN
+  - targetField: created_at
+    type: TIMESTAMP
+  - targetField: updated_at
+    type: TIMESTAMP

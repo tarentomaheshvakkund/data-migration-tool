@@ -1,0 +1,65 @@
+tableName: records
+operation: INSERT
+batchSize: 50000
+columns:
+  - targetField: id
+    type: STRING
+    primaryKey: true
+  - targetField: name
+    type: STRING
+  - targetField: description
+    type: STRING
+    nullable: true
+  - targetField: category
+    type: STRING
+    nullable: true
+  - targetField: status
+    type: STRING
+    nullable: true
+  - targetField: source
+    type: STRING
+    nullable: true
+  - targetField: department
+    type: STRING
+    nullable: true
+  - targetField: region
+    type: STRING
+    nullable: true
+  - targetField: priority
+    type: STRING
+    nullable: true
+  - targetField: type
+    type: STRING
+    nullable: true
+  - targetField: owner
+    type: STRING
+    nullable: true
+  - targetField: email
+    type: STRING
+    nullable: true
+  - targetField: phone
+    type: STRING
+    nullable: true
+  - targetField: metadata
+    type: JSON
+    nullable: true
+  - targetField: attributes
+    type: JSON
+    nullable: true
+  - targetField: configuration
+    type: JSON
+    nullable: true
+  - targetField: tags
+    type: JSON
+    nullable: true
+  - targetField: notes
+    type: STRING
+    nullable: true
+  - targetField: active
+    type: BOOLEAN
+    nullable: true
+  - targetField: created_at
+    type: TIMESTAMP
+  - targetField: updated_at
+    type: TIMESTAMP
+    nullable: true

@@ -1,0 +1,75 @@
+sourceType: CSV
+targetType: REDIS
+batchSize: 5000
+
+redis:
+  host: localhost
+  port: 6379
+  database: 0
+  # password: secret       # uncomment if Redis requires authentication
+
+  # JEDIS: synchronous pipeline.sync() per batch — simpler, good for smaller datasets
+  clientType: JEDIS
+
+  # Key pattern: {fieldName} placeholders are replaced with column values per row.
+  # Multi-field keys are supported: "org:{department}:user:{id}"
+  keyPattern: "records:{id}"
+
+  # TTL in seconds. 0 = no expiry.
+  ttlSeconds: 3600
+
+columns:
+  - targetField: id
+    sourceField: id
+    type: STRING
+    primaryKey: true
+  - targetField: name
+    sourceField: name
+    type: STRING
+  - targetField: status
+    sourceField: status
+    type: STRING
+    nullable: true
+  - targetField: category
+    sourceField: category
+    type: STRING
+    nullable: true
+  - targetField: department
+    sourceField: department
+    type: STRING
+    nullable: true
+  - targetField: region
+    sourceField: region
+    type: STRING
+    nullable: true
+  - targetField: priority
+    sourceField: priority
+    type: STRING
+    nullable: true
+  - targetField: type
+    sourceField: type
+    type: STRING
+    nullable: true
+  - targetField: owner
+    sourceField: owner
+    type: STRING
+    nullable: true
+  - targetField: email
+    sourceField: email
+    type: STRING
+    nullable: true
+  - targetField: phone
+    sourceField: phone
+    type: STRING
+    nullable: true
+  - targetField: active
+    sourceField: active
+    type: STRING
+    nullable: true
+  - targetField: created_at
+    sourceField: created_at
+    type: STRING
+  - targetField: updated_at
+    sourceField: updated_at
+    type: STRING
+    nullable: true

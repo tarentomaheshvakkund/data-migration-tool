@@ -1,0 +1,45 @@
+sourceType: KAFKA
+
+kafkaSource:
+  topic: records-events
+  groupId: data-migration-consumer
+  maxMessages: 0
+  pollTimeoutMs: 5000
+  fromBeginning: true
+  fromTimestamp: "2026-04-13"
+  toTimestamp: "2026-04-13T23:59:59"
+
+targetType: CASSANDRA
+tableName: user_data
+operation: UPSERT
+batchSize: 5000
+
+cassandra:
+  contactPoints:
+    - "localhost:9042"
+  localDatacenter: datacenter1
+  keyspace: sunbird
+  username: cassandra
+  password: cassandra
+
+columns:
+  - targetField: id
+    sourceField: id
+    type: UUID
+    primaryKey: true
+  - targetField: name
+    sourceField: name
+    type: STRING
+  - targetField: email
+    sourceField: email
+    type: STRING
+  - targetField: department
+    sourceField: department
+    type: STRING
+  - targetField: status
+    sourceField: status
+    type: STRING
+  - targetField: created_at
+    sourceField: created_at
+    type: TIMESTAMP
+    nullable: true

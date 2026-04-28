@@ -1,0 +1,77 @@
+sourceType: CSV
+targetType: REDIS
+batchSize: 10000
+
+redis:
+  host: localhost
+  port: 6379
+  database: 0
+  # password: secret       # uncomment if Redis requires authentication
+
+  # LETTUCE: async pipelining — best for millions of rows (default)
+  clientType: LETTUCE
+  pipelineFlushSize: 1000  # flush pipeline every N commands
+
+  # Key pattern: {fieldName} placeholders are replaced with column values per row.
+  # Example: row {id=abc-123} → key "records:abc-123"
+  keyPattern: "records:{id}"
+
+  # TTL in seconds. 0 = no expiry.
+  # 86400 = 24 hours, 3600 = 1 hour, 604800 = 7 days
+  ttlSeconds: 86400
+
+columns:
+  - targetField: id
+    sourceField: id
+    type: STRING
+    primaryKey: true
+  - targetField: name
+    sourceField: name
+    type: STRING
+  - targetField: status
+    sourceField: status
+    type: STRING
+    nullable: true
+  - targetField: category
+    sourceField: category
+    type: STRING
+    nullable: true
+  - targetField: department
+    sourceField: department
+    type: STRING
+    nullable: true
+  - targetField: region
+    sourceField: region
+    type: STRING
+    nullable: true
+  - targetField: priority
+    sourceField: priority
+    type: STRING
+    nullable: true
+  - targetField: type
+    sourceField: type
+    type: STRING
+    nullable: true
+  - targetField: owner
+    sourceField: owner
+    type: STRING
+    nullable: true
+  - targetField: email
+    sourceField: email
+    type: STRING
+    nullable: true
+  - targetField: phone
+    sourceField: phone
+    type: STRING
+    nullable: true
+  - targetField: active
+    sourceField: active
+    type: STRING
+    nullable: true
+  - targetField: created_at
+    sourceField: created_at
+    type: STRING
+  - targetField: updated_at
+    sourceField: updated_at
+    type: STRING
+    nullable: true

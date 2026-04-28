@@ -1,0 +1,31 @@
+sourceType: POSTGRESQL
+tableName: records
+
+# batchSize is unused for PostgreSQL COPY protocol (streams natively).
+# Kept here for consistency with other templates.
+batchSize: 50000
+
+# Optional: list specific columns to export.
+# Remove the columns block entirely to export all columns (SELECT *).
+columns:
+  - id
+  - name
+  - description
+  - category
+  - status
+  - source
+  - department
+  - region
+  - priority
+  - type
+  - owner
+  - email
+  - phone
+  - metadata
+  - attributes
+  - configuration
+  - tags
+  - notes
+  - active
+  - created_at
+  - updated_at

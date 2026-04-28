@@ -1,0 +1,42 @@
+sourceType: CASSANDRA
+tableName: records
+batchSize: 5000
+
+# tokenRangeSplits: splits the full token ring into N equal slices.
+# Each slice is queried as: WHERE token(id) >= ? AND token(id) <= ?
+# No ALLOW FILTERING. Higher = smaller slices = safer for large tables.
+# Rule of thumb: totalRows / tokenRangeSplits should be < 5000.
+tokenRangeSplits: 1000
+
+# Optional: list specific columns to export.
+# Remove the columns block entirely to export all columns (SELECT *).
+columns:
+  - id
+  - status
+  - created_at
+  - active
+  - attributes
+  - category
+  - configuration
+  - department
+  - description
+  - email
+  - metadata
+  - name
+  - notes
+  - owner
+  - phone
+  - priority
+  - region
+  - source
+  - tags
+  - type
+  - updated_at
+
+cassandra:
+  contactPoints:
+    - "localhost:9042"
+  localDatacenter: datacenter1
+  keyspace: my_keyspace
+  username: cassandra
+  password: cassandra
