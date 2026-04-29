@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.slf4j.MDC;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Inbound REST adapter for the table-export feature.
@@ -95,19 +97,31 @@ public class ExportController {
         ExportRequest request = parseRequest(templateFile);
         String filename = request.getTableName() + "_" + LocalDate.now() + ".csv";
 
+        // Set MDC on the controller thread for the log below, then capture it
+        // so the StreamingResponseBody lambda (runs on a different thread) can inherit it.
+        MDC.put(Constants.MDC_JOB_ID, "export-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
         log.info("Export download requested — source={}, table={}",
                 request.getSourceType(), request.getTableName());
+        Map<String, String> mdcSnapshot = MDC.getCopyOfContextMap();
+        MDC.remove(Constants.MDC_JOB_ID);
 
         Path dest = outputDir.resolve(filename);
 
         StreamingResponseBody body = httpOut -> {
-            try (OutputStream fileOut = Files.newOutputStream(dest);
-                 OutputStream tee = new TeeOutputStream(httpOut, fileOut)) {
-                exportUseCase.export(request, tee);
-            } catch (MigrationException e) {
-                throw new IllegalStateException(e.getMessage(), e);
+            if (mdcSnapshot != null) {
+                MDC.setContextMap(mdcSnapshot);
             }
-            log.info("Export saved to disk — file={}, size={} bytes", dest, Files.size(dest));
+            try {
+                try (OutputStream fileOut = Files.newOutputStream(dest);
+                     OutputStream tee = new TeeOutputStream(httpOut, fileOut)) {
+                    exportUseCase.export(request, tee);
+                } catch (MigrationException e) {
+                    throw new IllegalStateException(e.getMessage(), e);
+                }
+                log.info("Export saved to disk — file={}, size={} bytes", dest, Files.size(dest));
+            } finally {
+                MDC.clear();
+            }
         };
 
         return ResponseEntity.ok()
@@ -131,28 +145,33 @@ public class ExportController {
             @RequestParam("template") MultipartFile templateFile)
             throws IOException, MigrationException {
 
-        validateUpload(templateFile);
-        validateTemplateSize(templateFile);
+        MDC.put(Constants.MDC_JOB_ID, "export-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8));
+        try {
+            validateUpload(templateFile);
+            validateTemplateSize(templateFile);
 
-        ExportRequest request = parseRequest(templateFile);
-        String filename = request.getTableName() + "_" + LocalDate.now() + ".csv";
-        Path dest = outputDir.resolve(filename);
+            ExportRequest request = parseRequest(templateFile);
+            String filename = request.getTableName() + "_" + LocalDate.now() + ".csv";
+            Path dest = outputDir.resolve(filename);
 
-        log.info("Export save requested — source={}, table={}, dest={}",
-                request.getSourceType(), request.getTableName(), dest);
+            log.info("Export save requested — source={}, table={}, dest={}",
+                    request.getSourceType(), request.getTableName(), dest);
 
-        try (OutputStream out = Files.newOutputStream(dest)) {
-            exportUseCase.export(request, out);
+            try (OutputStream out = Files.newOutputStream(dest)) {
+                exportUseCase.export(request, out);
+            }
+
+            long sizeBytes = Files.size(dest);
+            log.info("Export complete — file={}, size={} bytes", dest, sizeBytes);
+
+            Map<String, Object> data = Map.of(
+                    "filePath", dest.toAbsolutePath().toString(),
+                    "fileSizeBytes", sizeBytes
+            );
+            return ResponseEntity.ok(ApiResponse.success("Export saved successfully", data));
+        } finally {
+            MDC.remove(Constants.MDC_JOB_ID);
         }
-
-        long sizeBytes = Files.size(dest);
-        log.info("Export complete — file={}, size={} bytes", dest, sizeBytes);
-
-        Map<String, Object> data = Map.of(
-                "filePath", dest.toAbsolutePath().toString(),
-                "fileSizeBytes", sizeBytes
-        );
-        return ResponseEntity.ok(ApiResponse.success("Export saved successfully", data));
     }
 
     private ExportRequest parseRequest(MultipartFile templateFile) throws IOException {

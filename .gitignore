@@ -56,3 +56,4 @@ surefire-reports/
 
 # Internal planning docs
 IMPLEMENTATION_PLAN.md
+/sample-data/records_2026-04-29.csv

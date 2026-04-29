@@ -41,4 +41,13 @@ public class ServerProperties {
 
     @Value(Constants.PROP_ASYNC_QUEUE_CAPACITY)
     private int asyncQueueCapacity;
+
+    @Value(Constants.PROP_MIGRATION_ASYNC_CORE_POOL_SIZE)
+    private int migrationAsyncCorePoolSize;
+
+    @Value(Constants.PROP_MIGRATION_ASYNC_MAX_POOL_SIZE)
+    private int migrationAsyncMaxPoolSize;
+
+    @Value(Constants.PROP_MIGRATION_ASYNC_QUEUE_CAPACITY)
+    private int migrationAsyncQueueCapacity;
 }

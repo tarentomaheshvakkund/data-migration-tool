@@ -33,6 +33,9 @@ public final class Constants {
     public static final long MAX_TEMPLATE_SIZE = 1_048_576L;
     public static final long PROGRESS_LOG_INTERVAL = 100_000L;
 
+    /** MDC key used by Logback's SiftingAppender to route logs into per-job files. */
+    public static final String MDC_JOB_ID = "jobId";
+
     public static final String DEFAULT_CONSUMER_GROUP_ID = "data-migration-consumer";
     public static final String KAFKA_PRODUCE_OPERATION = "KAFKA_PRODUCE";
 
@@ -153,4 +156,14 @@ public final class Constants {
             "Export template: 'sourceType' is required";
     public static final String EXPORT_CASSANDRA_CONFIG_REQUIRED =
             "Export template: 'cassandra' configuration is required when sourceType is CASSANDRA";
+
+    public static final String PROP_MIGRATION_ASYNC_CORE_POOL_SIZE = "${migration.async.core-pool-size:4}";
+    public static final String PROP_MIGRATION_ASYNC_MAX_POOL_SIZE  = "${migration.async.max-pool-size:10}";
+    public static final String PROP_MIGRATION_ASYNC_QUEUE_CAPACITY = "${migration.async.queue-capacity:50}";
+
+    // ---- Async Job Tracking (Phase 1) ----
+    public static final String JOB_NOT_FOUND_MSG       = "No migration job found with jobId=%s";
+    public static final String JOB_SUBMIT_ACCEPTED_MSG = "Migration job submitted";
+    public static final String JOB_LIST_RETRIEVED_MSG  = "Job list retrieved";
+    public static final String JOB_STATUS_RETRIEVED_MSG = "Job status retrieved";
 }

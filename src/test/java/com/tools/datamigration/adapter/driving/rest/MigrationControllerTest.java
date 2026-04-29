@@ -6,7 +6,9 @@ import com.tools.datamigration.core.domain.MigrationException;
 import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.domain.Operation;
+import com.tools.datamigration.core.port.driven.JobRepository;
 import com.tools.datamigration.core.port.driving.ExecuteMigrationUseCase;
+import com.tools.datamigration.core.port.driving.SubmitMigrationUseCase;
 import com.tools.datamigration.core.port.driven.TemplateParserPort;
 import com.tools.datamigration.infrastructure.config.ServerProperties;
 import com.tools.datamigration.infrastructure.exception.GlobalExceptionHandler;
@@ -41,6 +43,12 @@ class MigrationControllerTest {
     private ExecuteMigrationUseCase useCase;
 
     @Mock
+    private SubmitMigrationUseCase submitUseCase;
+
+    @Mock
+    private JobRepository jobRepository;
+
+    @Mock
     private ServerProperties serverProperties;
 
     @Mock
@@ -50,7 +58,7 @@ class MigrationControllerTest {
     void setUp() {
         when(serverProperties.getKafkaBootstrapServers()).thenReturn("localhost:9092");
         MigrationController controller = new MigrationController(
-                templateParser, useCase, serverProperties, objectMapper);
+                templateParser, useCase, submitUseCase, jobRepository, serverProperties, objectMapper);
         mockMvc = MockMvcBuilders
                 .standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())

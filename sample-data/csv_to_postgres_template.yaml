@@ -1,0 +1,89 @@
+sourceType: CSV
+targetType: DATABASE
+tableName: records
+operation: UPSERT
+batchSize: 10000
+
+columns:
+  - targetField: id
+    sourceField: id
+    type: STRING
+    primaryKey: true
+  - targetField: name
+    sourceField: name
+    type: STRING
+  - targetField: description
+    sourceField: description
+    type: STRING
+    nullable: true
+  - targetField: category
+    sourceField: category
+    type: STRING
+    nullable: true
+  - targetField: status
+    sourceField: status
+    type: STRING
+    nullable: true
+  - targetField: source
+    sourceField: source
+    type: STRING
+    nullable: true
+  - targetField: department
+    sourceField: department
+    type: STRING
+    nullable: true
+  - targetField: region
+    sourceField: region
+    type: STRING
+    nullable: true
+  - targetField: priority
+    sourceField: priority
+    type: STRING
+    nullable: true
+  - targetField: type
+    sourceField: type
+    type: STRING
+    nullable: true
+  - targetField: owner
+    sourceField: owner
+    type: STRING
+    nullable: true
+  - targetField: email
+    sourceField: email
+    type: STRING
+    nullable: true
+  - targetField: phone
+    sourceField: phone
+    type: STRING
+    nullable: true
+  - targetField: metadata
+    sourceField: metadata
+    type: JSON
+    nullable: true
+  - targetField: attributes
+    sourceField: attributes
+    type: JSON
+    nullable: true
+  - targetField: configuration
+    sourceField: configuration
+    type: JSON
+    nullable: true
+  - targetField: tags
+    sourceField: tags
+    type: STRING
+    nullable: true
+  - targetField: notes
+    sourceField: notes
+    type: STRING
+    nullable: true
+  - targetField: active
+    sourceField: active
+    type: BOOLEAN
+    nullable: true
+  - targetField: created_at
+    sourceField: created_at
+    type: TIMESTAMP
+  - targetField: updated_at
+    sourceField: updated_at
+    type: TIMESTAMP
+    nullable: true

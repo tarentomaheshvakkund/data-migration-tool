@@ -46,4 +46,19 @@ public class AsyncConfig implements WebMvcConfigurer {
         configurer.setTaskExecutor(exportTaskExecutor());
         configurer.setDefaultTimeout(-1); // no timeout — controlled per-request or by Tomcat
     }
+
+    /**
+     * Dedicated thread pool for asynchronous migration jobs (Phase 1).
+     * Sized larger than the export pool because migrations are long-running.
+     */
+    @Bean(name = "migrationTaskExecutor")
+    public AsyncTaskExecutor migrationTaskExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(serverProperties.getMigrationAsyncCorePoolSize());
+        executor.setMaxPoolSize(serverProperties.getMigrationAsyncMaxPoolSize());
+        executor.setQueueCapacity(serverProperties.getMigrationAsyncQueueCapacity());
+        executor.setThreadNamePrefix("migration-job-");
+        executor.initialize();
+        return executor;
+    }
 }
