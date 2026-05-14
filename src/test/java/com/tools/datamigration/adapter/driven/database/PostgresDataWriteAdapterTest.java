@@ -7,6 +7,7 @@ import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.domain.Operation;
 import com.tools.datamigration.core.port.driven.DataSourcePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,12 +53,13 @@ class PostgresDataWriteAdapterTest {
     @Mock private Statement         statement;
     @Mock private PreparedStatement preparedStatement;
     @Mock private DataSourcePort    source;
+    @Mock private FailedRowRepository failedRowRepository;
 
     private PostgresDataWriteAdapter adapter;
 
     @BeforeEach
     void setUp() {
-        adapter = new PostgresDataWriteAdapter(dataSource);
+        adapter = new PostgresDataWriteAdapter(dataSource, failedRowRepository);
     }
 
     @Test

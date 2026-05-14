@@ -14,6 +14,7 @@ import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.domain.Operation;
 import com.tools.datamigration.core.port.driven.DataSourcePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import com.tools.datamigration.core.util.Constants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,13 +57,14 @@ class CassandraDataWriteAdapterTest {
     @Mock private BoundStatement    bound;
     @Mock private AsyncResultSet    asyncResultSet;
     @Mock private DataSourcePort    source;
+    @Mock private FailedRowRepository failedRowRepository;
 
     private CassandraDataWriteAdapter adapter;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
-        adapter = new CassandraDataWriteAdapter(10, 30, mapper) {
+        adapter = new CassandraDataWriteAdapter(10, 30, mapper, failedRowRepository) {
             @Override
             protected CqlSession buildSession(CassandraConfig config) {
                 return session;

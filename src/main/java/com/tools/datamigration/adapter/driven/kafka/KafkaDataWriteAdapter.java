@@ -4,12 +4,14 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tools.datamigration.core.domain.ColumnDefinition;
 import com.tools.datamigration.core.domain.ColumnType;
+import com.tools.datamigration.core.domain.FailedRow;
 import com.tools.datamigration.core.domain.KafkaConfig;
 import com.tools.datamigration.core.domain.MigrationException;
 import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.port.driven.DataSourcePort;
 import com.tools.datamigration.core.port.driven.DataWritePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import com.tools.datamigration.core.util.Constants;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -41,14 +43,19 @@ public class KafkaDataWriteAdapter implements DataWritePort {
 
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper mapper;
+    private final FailedRowRepository failedRowRepository;
 
     /**
-     * @param kafkaTemplate Spring-managed Kafka template for producing string messages
-     * @param mapper        Spring-configured ObjectMapper for JSON serialization
+     * @param kafkaTemplate       Spring-managed Kafka template for producing string messages
+     * @param mapper              Spring-configured ObjectMapper for JSON serialization
+     * @param failedRowRepository repository for buffering per-row send failures
      */
-    public KafkaDataWriteAdapter(KafkaTemplate<String, String> kafkaTemplate, ObjectMapper mapper) {
-        this.kafkaTemplate = kafkaTemplate;
-        this.mapper = mapper;
+    public KafkaDataWriteAdapter(KafkaTemplate<String, String> kafkaTemplate,
+                                 ObjectMapper mapper,
+                                 FailedRowRepository failedRowRepository) {
+        this.kafkaTemplate       = kafkaTemplate;
+        this.mapper              = mapper;
+        this.failedRowRepository = failedRowRepository;
     }
 
     /**
@@ -70,7 +77,7 @@ public class KafkaDataWriteAdapter implements DataWritePort {
         log.info("Kafka produce starting — topic={}, batchSize={}", topic, template.getBatchSize());
 
         long startMs = System.currentTimeMillis();
-        ProduceContext ctx = new ProduceContext(topic);
+        ProduceContext ctx = new ProduceContext(topic, template.getJobId());
 
         try {
             processAllChunks(template, source, kafkaConfig, ctx);
@@ -78,7 +85,6 @@ public class KafkaDataWriteAdapter implements DataWritePort {
         } catch (IOException ex) {
             throw new MigrationException("Kafka write failed for topic: " + topic, ex);
         }
-
         long elapsedMs = System.currentTimeMillis() - startMs;
         log.info("Kafka produce finished — topic={}, totalRows={}, sent={}, failed={}, elapsed={}ms",
                 topic, source.getTotalRowsRead(), ctx.sent.get(), ctx.failed.get(), elapsedMs);
@@ -98,7 +104,7 @@ public class KafkaDataWriteAdapter implements DataWritePort {
      */
     private void processAllChunks(MigrationTemplate template, DataSourcePort source,
                                   KafkaConfig kafkaConfig, ProduceContext ctx)
-            throws MigrationException, IOException {
+            throws IOException {
 
         List<Map<String, String>> chunk = source.nextChunk();
         while (!chunk.isEmpty()) {
@@ -111,22 +117,33 @@ public class KafkaDataWriteAdapter implements DataWritePort {
 
     /**
      * Produces all rows in a single chunk as asynchronous Kafka sends.
+     * Serialisation errors are caught per-row and recorded in {@link FailedRowRepository}
+     * without aborting the remaining rows in the chunk.
      */
     private void produceChunk(List<Map<String, String>> chunk,
                               List<ColumnDefinition> columns,
-                              KafkaConfig kafkaConfig, ProduceContext ctx)
-            throws MigrationException {
+                              KafkaConfig kafkaConfig, ProduceContext ctx) {
 
         for (Map<String, String> row : chunk) {
+            long rowIndex = ctx.rowIndex.incrementAndGet();
+            String value;
+            try {
+                value = buildEventJson(row, columns, kafkaConfig);
+            } catch (MigrationException ex) {
+                ctx.failed.incrementAndGet();
+                recordFailedRow(ctx.jobId, rowIndex, row, ex.getMessage());
+                continue;
+            }
             String key = resolveMessageKey(row, kafkaConfig.getKeyField());
-            String value = buildEventJson(row, columns, kafkaConfig);
 
             CompletableFuture<SendResult<String, String>> future =
                     kafkaTemplate.send(new ProducerRecord<>(ctx.topic, key, value));
 
+            final Map<String, String> capturedRow = row;
             future.whenComplete((result, ex) -> {
                 if (ex != null) {
                     ctx.failed.incrementAndGet();
+                    recordFailedRow(ctx.jobId, rowIndex, capturedRow, ex.getMessage());
                     log.warn("Failed to send record to topic={}", ctx.topic, ex);
                 } else {
                     ctx.sent.incrementAndGet();
@@ -232,17 +249,27 @@ public class KafkaDataWriteAdapter implements DataWritePort {
         };
     }
 
+    private void recordFailedRow(String jobId, long rowIndex,
+                                 Map<String, String> sourceData, String error) {
+        if (jobId != null) {
+            failedRowRepository.add(jobId, new FailedRow(rowIndex, Map.copyOf(sourceData), error));
+        }
+    }
+
     /**
      * Groups mutable state for a single produce job to reduce parameter counts.
      */
     private static final class ProduceContext {
         final String topic;
-        final AtomicLong sent = new AtomicLong();
+        final String jobId;
+        final AtomicLong rowIndex = new AtomicLong(0);
+        final AtomicLong sent   = new AtomicLong();
         final AtomicLong failed = new AtomicLong();
         final List<CompletableFuture<SendResult<String, String>>> pendingFutures = new ArrayList<>();
 
-        ProduceContext(String topic) {
-            this.topic = topic;
+        ProduceContext(String topic, String jobId) {
+            this.topic  = topic;
+            this.jobId  = jobId;
         }
     }
 }

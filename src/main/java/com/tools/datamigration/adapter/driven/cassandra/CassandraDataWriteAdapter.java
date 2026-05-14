@@ -11,12 +11,14 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tools.datamigration.core.domain.CassandraConfig;
 import com.tools.datamigration.core.domain.ColumnDefinition;
+import com.tools.datamigration.core.domain.FailedRow;
 import com.tools.datamigration.core.domain.MigrationException;
 import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.domain.Operation;
 import com.tools.datamigration.core.port.driven.DataSourcePort;
 import com.tools.datamigration.core.port.driven.DataWritePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import com.tools.datamigration.core.util.Constants;
 import lombok.extern.slf4j.Slf4j;
 
@@ -53,11 +55,15 @@ public class CassandraDataWriteAdapter implements DataWritePort {
     private final int maxInflight;
     private final int requestTimeoutSeconds;
     private final ObjectMapper mapper;
+    private final FailedRowRepository failedRowRepository;
 
-    public CassandraDataWriteAdapter(int maxInflight, int requestTimeoutSeconds, ObjectMapper mapper) {
-        this.maxInflight = maxInflight;
+    public CassandraDataWriteAdapter(int maxInflight, int requestTimeoutSeconds,
+                                     ObjectMapper mapper,
+                                     FailedRowRepository failedRowRepository) {
+        this.maxInflight           = maxInflight;
         this.requestTimeoutSeconds = requestTimeoutSeconds;
-        this.mapper = mapper;
+        this.mapper                = mapper;
+        this.failedRowRepository   = failedRowRepository;
     }
 
     @Override
@@ -81,6 +87,7 @@ public class CassandraDataWriteAdapter implements DataWritePort {
         Instant start = Instant.now();
         long totalRows = 0;
         long affected = 0;
+        String jobId = template.getJobId();
 
         try (CqlSession session = buildSession(config)) {
             String cql = buildCql(template, config.getKeyspace());
@@ -89,7 +96,8 @@ public class CassandraDataWriteAdapter implements DataWritePort {
 
             List<Map<String, String>> batch;
             while (!(batch = source.nextChunk()).isEmpty()) {
-                affected += executeBatch(session, prepared, template.getColumns(), batch);
+                affected += executeBatch(session, prepared, template.getColumns(), batch,
+                        jobId, totalRows);
                 totalRows += batch.size();
                 if (totalRows % Constants.PROGRESS_LOG_INTERVAL == 0) {
                     log.info(Constants.CASSANDRA_PROGRESS, qualifiedTable, totalRows);
@@ -102,6 +110,7 @@ public class CassandraDataWriteAdapter implements DataWritePort {
 
         long elapsedMs = Duration.between(start, Instant.now()).toMillis();
         boolean isUpdate = template.getOperation() == Operation.UPDATE;
+        long rowsFailed = totalRows - affected;
 
         log.info(Constants.CASSANDRA_MIGRATION_COMPLETE,
                 qualifiedTable, template.getOperation(), totalRows, affected, elapsedMs);
@@ -112,7 +121,7 @@ public class CassandraDataWriteAdapter implements DataWritePort {
                 totalRows,
                 isUpdate ? 0 : affected,
                 isUpdate ? affected : 0,
-                0,
+                rowsFailed,
                 elapsedMs);
     }
 
@@ -180,17 +189,32 @@ public class CassandraDataWriteAdapter implements DataWritePort {
         return Constants.CQL_UPDATE.formatted(keyspace, template.getTableName(), setClause, whereClause);
     }
 
-    /**
-     * Asynchronously executes each row in {@code rows}, throttling concurrent writes
-     * to {@link #maxInflight} in-flight requests to avoid coordinator overload.
-     * Returns the count of rows submitted.
-     */
     private long executeBatch(CqlSession session, PreparedStatement prepared,
-                              List<ColumnDefinition> columns, List<Map<String, String>> rows) {
+                              List<ColumnDefinition> columns, List<Map<String, String>> rows,
+                              String jobId, long rowIndexBase) {
         List<CompletableFuture<Void>> inflight = new ArrayList<>(Math.min(rows.size(), maxInflight));
+        long localIdx = 0;
 
         for (Map<String, String> row : rows) {
-            inflight.add(submitAsync(session, bindRow(prepared, columns, row)));
+            final long rowIndex = rowIndexBase + localIdx++ + 1;
+            BoundStatement bound;
+            try {
+                bound = bindRow(prepared, columns, row);
+            } catch (Exception bindEx) {
+                recordFailedRow(jobId, rowIndex, row, bindEx.getMessage());
+                continue;
+            }
+
+            final Map<String, String> capturedRow = row;
+            CompletableFuture<Void> future = session.executeAsync(bound)
+                    .toCompletableFuture()
+                    .thenAccept(r -> {})
+                    .exceptionally(ex -> {
+                        recordFailedRow(jobId, rowIndex, capturedRow, ex.getMessage());
+                        return null;
+                    });
+
+            inflight.add(future);
             if (inflight.size() >= maxInflight) {
                 awaitAll(inflight);
                 inflight.clear();
@@ -198,7 +222,14 @@ public class CassandraDataWriteAdapter implements DataWritePort {
         }
 
         awaitAll(inflight);
-        return rows.size();
+        return localIdx; // rows considered for async submission (binding failures excluded)
+    }
+
+    private void recordFailedRow(String jobId, long rowIndex,
+                                 Map<String, String> sourceData, String error) {
+        if (jobId != null) {
+            failedRowRepository.add(jobId, new FailedRow(rowIndex, Map.copyOf(sourceData), error));
+        }
     }
 
     /**
@@ -214,11 +245,6 @@ public class CassandraDataWriteAdapter implements DataWritePort {
             values[i] = convertValue(row.get(col.getSourceField()), col);
         }
         return prepared.bind(values);
-    }
-
-    /** Submits a bound statement for async execution and returns a void future. */
-    private CompletableFuture<Void> submitAsync(CqlSession session, BoundStatement bound) {
-        return session.executeAsync(bound).toCompletableFuture().thenApply(r -> null);
     }
 
     /** Blocks until all futures complete; no-op if the list is empty. */

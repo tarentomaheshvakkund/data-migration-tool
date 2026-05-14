@@ -166,4 +166,11 @@ public final class Constants {
     public static final String JOB_SUBMIT_ACCEPTED_MSG = "Migration job submitted";
     public static final String JOB_LIST_RETRIEVED_MSG  = "Job list retrieved";
     public static final String JOB_STATUS_RETRIEVED_MSG = "Job status retrieved";
+
+    // ---- Failed Row Reporting (Phase 3) ----
+    public static final String PROP_FAILED_ROW_BUFFER             = "${migration.failed-row-buffer:10000}";
+    public static final String MEDIA_TYPE_TEXT_CSV                = "text/csv";
+    public static final String MEDIA_TYPE_CSV_UTF8                = "text/csv; charset=UTF-8";
+    public static final String FAILED_ROWS_FILENAME_TEMPLATE      = "failed-rows-%s.csv";
+    public static final String CONTENT_DISPOSITION_ATTACHMENT_FMT = "attachment; filename=\"%s\"";
 }

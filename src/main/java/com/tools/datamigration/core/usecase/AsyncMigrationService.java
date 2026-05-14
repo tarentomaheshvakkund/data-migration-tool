@@ -170,6 +170,7 @@ public class AsyncMigrationService implements SubmitMigrationUseCase {
 
             transitionToRunning(job);
             emitJobStartedEvent(job, template);
+            template.setJobId(job.getJobId());   // Phase 3: enable per-row failure tracking
             progressPoller = startProgressPoller(job, source);
 
             var result = migrationUseCase.execute(template, source);

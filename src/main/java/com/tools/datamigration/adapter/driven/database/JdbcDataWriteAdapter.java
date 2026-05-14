@@ -2,12 +2,14 @@ package com.tools.datamigration.adapter.driven.database;
 
 import com.tools.datamigration.core.domain.ColumnDefinition;
 import com.tools.datamigration.core.domain.ColumnType;
+import com.tools.datamigration.core.domain.FailedRow;
 import com.tools.datamigration.core.domain.MigrationException;
 import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.domain.Operation;
 import com.tools.datamigration.core.port.driven.DataSourcePort;
 import com.tools.datamigration.core.port.driven.DataWritePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import com.tools.datamigration.core.util.Constants;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -54,12 +56,15 @@ public class JdbcDataWriteAdapter implements DataWritePort {
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
 
     private final JdbcTemplate jdbcTemplate;
+    private final FailedRowRepository failedRowRepository;
 
     /**
-     * @param dataSource the configured datasource injected by Spring
+     * @param dataSource          the configured datasource injected by Spring
+     * @param failedRowRepository repository for buffering per-row write failures
      */
-    public JdbcDataWriteAdapter(DataSource dataSource) {
-        this.jdbcTemplate = new JdbcTemplate(dataSource);
+    public JdbcDataWriteAdapter(DataSource dataSource, FailedRowRepository failedRowRepository) {
+        this.jdbcTemplate       = new JdbcTemplate(dataSource);
+        this.failedRowRepository = failedRowRepository;
     }
 
     @Override
@@ -81,6 +86,7 @@ public class JdbcDataWriteAdapter implements DataWritePort {
         long startMs   = System.currentTimeMillis();
         long totalRows = 0;
         long affected  = 0;
+        long failed    = 0;
 
         String sql = buildSql(template);
         log.debug("Generic JDBC SQL — op={}, sql={}", template.getOperation(), sql);
@@ -88,11 +94,14 @@ public class JdbcDataWriteAdapter implements DataWritePort {
         try {
             List<Map<String, String>> batch;
             while (!(batch = source.nextChunk()).isEmpty()) {
-                affected  += executeBatch(sql, template, batch);
+                int[] result = executeBatch(sql, template, batch, totalRows);
+                affected  += result[0];
+                failed    += result[1];
                 totalRows += batch.size();
-                log.debug("Batch committed — batchRows={}, totalRows={}", batch.size(), totalRows);
+                log.debug("Batch committed — batchRows={}, succeeded={}, failed={}, totalRows={}",
+                        batch.size(), result[0], result[1], totalRows);
             }
-        } catch (IOException | DataAccessException ex) {
+        } catch (IOException ex) {
             throw new MigrationException(
                     "JDBC batch migration failed for table '%s': %s"
                             .formatted(template.getTableName(), ex.getMessage()), ex);
@@ -101,8 +110,8 @@ public class JdbcDataWriteAdapter implements DataWritePort {
         long elapsedMs = System.currentTimeMillis() - startMs;
         boolean isUpdate = template.getOperation() == Operation.UPDATE;
 
-        log.info("Migration complete — table={}, op={}, rows={}, affected={}, ms={}",
-                template.getTableName(), template.getOperation(), totalRows, affected, elapsedMs);
+        log.info("Migration complete — table={}, op={}, rows={}, affected={}, failed={}, ms={}",
+                template.getTableName(), template.getOperation(), totalRows, affected, failed, elapsedMs);
 
         return MigrationResult.of(
                 template.getTableName(),
@@ -110,7 +119,7 @@ public class JdbcDataWriteAdapter implements DataWritePort {
                 totalRows,
                 isUpdate ? 0 : affected,
                 isUpdate ? affected : 0,
-                0,
+                failed,
                 elapsedMs);
     }
 
@@ -156,30 +165,69 @@ public class JdbcDataWriteAdapter implements DataWritePort {
         return "UPDATE %s SET %s WHERE %s".formatted(q(template.getTableName()), setSql, whereSql);
     }
 
-    private int executeBatch(String sql, MigrationTemplate template,
-                             List<Map<String, String>> rows) {
+    private int[] executeBatch(String sql, MigrationTemplate template,
+                               List<Map<String, String>> rows, long rowIndexBase) {
         List<ColumnDefinition> orderedCols = (template.getOperation() == Operation.UPDATE)
                 ? Stream.concat(
                         template.getNonPrimaryKeyColumns().stream(),
                         template.getPrimaryKeyColumns().stream()).toList()
                 : template.getColumns();
 
-        List<Object[]> params = new ArrayList<>(rows.size());
-        for (Map<String, String> row : rows) {
-            Object[] args = new Object[orderedCols.size()];
-            for (int i = 0; i < orderedCols.size(); i++) {
-                ColumnDefinition col = orderedCols.get(i);
-                args[i] = convertValue(row.get(col.getSourceField()), col);
+        record IndexedRow(long globalIndex, Map<String, String> sourceData, List<Object> sqlParams) {}
+        List<IndexedRow> validRows = new ArrayList<>(rows.size());
+        int conversionFailed = 0;
+
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, String> row = rows.get(i);
+            long rowIndex = rowIndexBase + i + 1;
+            try {
+                List<Object> args = new ArrayList<>(orderedCols.size());
+                for (ColumnDefinition col : orderedCols) {
+                    args.add(convertValue(row.get(col.getSourceField()), col));
+                }
+                validRows.add(new IndexedRow(rowIndex, row, args));
+            } catch (Exception ex) {
+                conversionFailed++;
+                recordFailedRow(template.getJobId(), rowIndex, row, ex.getMessage());
             }
-            params.add(args);
         }
 
-        int[] counts = jdbcTemplate.batchUpdate(sql, params);
-        int total = 0;
-        for (int c : counts) {
-            total += Math.max(c, 0);
+        if (validRows.isEmpty()) {
+            return new int[]{0, conversionFailed};
         }
-        return total;
+
+        List<Object[]> paramList = validRows.stream()
+                .map(r -> r.sqlParams().toArray())
+                .toList();
+        try {
+            int[] counts = jdbcTemplate.batchUpdate(sql, paramList);
+            int total = 0;
+            for (int c : counts) total += Math.max(c, 0);
+            return new int[]{total, conversionFailed};
+        } catch (DataAccessException batchEx) {
+            log.warn("Batch failed — falling back to individual inserts for {} rows: {}",
+                    validRows.size(), batchEx.getMessage());
+            int succeeded = 0;
+            int sqlFailed = 0;
+            for (IndexedRow item : validRows) {
+                try {
+                    jdbcTemplate.update(sql, item.sqlParams().toArray());
+                    succeeded++;
+                } catch (DataAccessException rowEx) {
+                    sqlFailed++;
+                    recordFailedRow(template.getJobId(), item.globalIndex(),
+                            item.sourceData(), rowEx.getMostSpecificCause().getMessage());
+                }
+            }
+            return new int[]{succeeded, conversionFailed + sqlFailed};
+        }
+    }
+
+    private void recordFailedRow(String jobId, long rowIndex,
+                                 Map<String, String> sourceData, String error) {
+        if (jobId != null) {
+            failedRowRepository.add(jobId, new FailedRow(rowIndex, Map.copyOf(sourceData), error));
+        }
     }
 
     private Object convertValue(String raw, ColumnDefinition col) {

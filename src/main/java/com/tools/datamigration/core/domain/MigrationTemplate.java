@@ -68,6 +68,13 @@ public class MigrationTemplate {
     /** Column definitions mapping CSV headers to DB columns or Kafka event fields. */
     private List<ColumnDefinition> columns = new ArrayList<>();
 
+    /**
+     * Optional job identifier set programmatically by {@code AsyncMigrationService}
+     * before executing an async job. {@code null} on synchronous {@code /execute} calls.
+     * Not parsed from the YAML template.
+     */
+    private String jobId;
+
     /** Returns only the columns that are part of the primary key. */
     public List<ColumnDefinition> getPrimaryKeyColumns() {
         return columns.stream().filter(ColumnDefinition::isPrimaryKey).toList();

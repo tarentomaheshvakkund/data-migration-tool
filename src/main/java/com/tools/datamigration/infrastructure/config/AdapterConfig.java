@@ -11,6 +11,7 @@ import com.tools.datamigration.adapter.driven.redis.LettuceRedisDataWriteAdapter
 import com.tools.datamigration.adapter.driven.redis.RedisDataWriteAdapter;
 import com.tools.datamigration.adapter.driven.routing.RoutingDataWriteAdapter;
 import com.tools.datamigration.core.port.driven.DataWritePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import com.tools.datamigration.core.port.driven.TableReaderPort;
 import com.tools.datamigration.core.port.driving.ExportTableUseCase;
 import com.tools.datamigration.core.usecase.ExportService;
@@ -49,13 +50,18 @@ public class AdapterConfig {
      * target adapter (Database or Kafka) based on the migration template.
      */
     @Bean
-    public DataWritePort dataWritePort(DataSource dataSource, KafkaTemplate<String, String> kafkaTemplate, ObjectMapper objectMapper) {
-        DataWritePort dbAdapter = createDatabaseAdapter(dataSource);
-        DataWritePort kafkaAdapter = new KafkaDataWriteAdapter(kafkaTemplate, objectMapper);
+    public DataWritePort dataWritePort(DataSource dataSource,
+                                       KafkaTemplate<String, String> kafkaTemplate,
+                                       ObjectMapper objectMapper,
+                                       FailedRowRepository failedRowRepository) {
+        DataWritePort dbAdapter = createDatabaseAdapter(dataSource, failedRowRepository);
+        DataWritePort kafkaAdapter = new KafkaDataWriteAdapter(kafkaTemplate, objectMapper,
+                failedRowRepository);
         DataWritePort cassandraAdapter = new CassandraDataWriteAdapter(
                 cassandraProperties.getMaxInflight(),
                 cassandraProperties.getRequestTimeoutSeconds(),
-                objectMapper);
+                objectMapper,
+                failedRowRepository);
 
         DataWritePort redisAdapter = new RedisDataWriteAdapter(
                 new LettuceRedisDataWriteAdapter(objectMapper),
@@ -70,13 +76,14 @@ public class AdapterConfig {
         return new RoutingDataWriteAdapter(dbAdapter, kafkaAdapter, cassandraAdapter, redisAdapter);
     }
 
-    private DataWritePort createDatabaseAdapter(DataSource dataSource) {
+    private DataWritePort createDatabaseAdapter(DataSource dataSource,
+                                                FailedRowRepository failedRowRepository) {
         if (isPostgres(datasourceUrl)) {
             log.info("Database adapter: PostgreSQL (COPY protocol)");
-            return new PostgresDataWriteAdapter(dataSource);
+            return new PostgresDataWriteAdapter(dataSource, failedRowRepository);
         }
         log.info("Database adapter: Generic JDBC (batch) — url={}", datasourceUrl);
-        return new JdbcDataWriteAdapter(dataSource);
+        return new JdbcDataWriteAdapter(dataSource, failedRowRepository);
     }
 
     private boolean isPostgres(String url) {

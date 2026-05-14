@@ -1,12 +1,14 @@
 package com.tools.datamigration.adapter.driven.database;
 
 import com.tools.datamigration.core.domain.ColumnDefinition;
+import com.tools.datamigration.core.domain.FailedRow;
 import com.tools.datamigration.core.domain.MigrationException;
 import com.tools.datamigration.core.domain.MigrationResult;
 import com.tools.datamigration.core.domain.MigrationTemplate;
 import com.tools.datamigration.core.domain.Operation;
 import com.tools.datamigration.core.port.driven.DataSourcePort;
 import com.tools.datamigration.core.port.driven.DataWritePort;
+import com.tools.datamigration.core.port.driven.FailedRowRepository;
 import com.tools.datamigration.core.util.Constants;
 import lombok.extern.slf4j.Slf4j;
 import org.postgresql.PGConnection;
@@ -55,12 +57,15 @@ public class PostgresDataWriteAdapter implements DataWritePort {
     private static final String DQUOTE             = "\"";
 
     private final DataSource dataSource;
+    private final FailedRowRepository failedRowRepository;
 
     /**
-     * @param dataSource the configured datasource injected by Spring
+     * @param dataSource          the configured datasource injected by Spring
+     * @param failedRowRepository repository for buffering rows from failing COPY batches
      */
-    public PostgresDataWriteAdapter(DataSource dataSource) {
-        this.dataSource = dataSource;
+    public PostgresDataWriteAdapter(DataSource dataSource, FailedRowRepository failedRowRepository) {
+        this.dataSource          = dataSource;
+        this.failedRowRepository = failedRowRepository;
     }
 
     @Override
@@ -99,7 +104,7 @@ public class PostgresDataWriteAdapter implements DataWritePort {
         String copySql = buildCopySql(template.getTableName(), template.getColumns());
         try (Connection conn = dataSource.getConnection()) {
             conn.setAutoCommit(false);
-            return doDirectInsert(conn, copySql, source, template.getColumns());
+            return doDirectInsert(conn, copySql, source, template.getColumns(), template.getJobId());
         } catch (SQLException ex) {
             throw new MigrationException("Direct COPY failed: " + ex.getMessage(), ex);
         }
@@ -109,10 +114,11 @@ public class PostgresDataWriteAdapter implements DataWritePort {
      * Executes the COPY batches inside an open transaction; rolls back on any failure.
      */
     private long doDirectInsert(Connection conn, String copySql,
-                                DataSourcePort source, List<ColumnDefinition> cols)
+                                DataSourcePort source, List<ColumnDefinition> cols,
+                                String jobId)
             throws MigrationException, SQLException {
         try {
-            long count = copyCsvBatches(conn, copySql, source, cols);
+            long count = copyCsvBatches(conn, copySql, source, cols, jobId);
             conn.commit();
             return count;
         } catch (MigrationException | SQLException ex) {
@@ -148,7 +154,8 @@ public class PostgresDataWriteAdapter implements DataWritePort {
             throws MigrationException, SQLException {
         try {
             createTempTable(conn, template, tempTable);
-            long staged = copyCsvBatches(conn, copySql, source, template.getColumns());
+            long staged = copyCsvBatches(conn, copySql, source, template.getColumns(),
+                    template.getJobId());
             long dupes  = deduplicateTempTable(conn, template, tempTable);
             if (dupes > 0) {
                 log.info("Removed {} duplicate row(s) from staging table", dupes);
@@ -169,26 +176,54 @@ public class PostgresDataWriteAdapter implements DataWritePort {
      * Streams all chunks from {@code source} into the target via the PostgreSQL COPY protocol.
      * Shared by both the INSERT path and the staged UPSERT/UPDATE path.
      *
-     * @return total number of rows written
+     * <p>When a batch-level COPY failure occurs (the server rejects the stream), all rows
+     * in the failing batch are recorded in {@link FailedRowRepository} before the exception
+     * is propagated. The transaction is rolled back by the caller.
+     *
+     * @return total number of rows written successfully
      */
     private long copyCsvBatches(Connection conn, String copySql,
-                                DataSourcePort source, List<ColumnDefinition> cols)
+                                DataSourcePort source, List<ColumnDefinition> cols,
+                                String jobId)
             throws MigrationException {
         long total = 0;
         try {
             CopyManager copyManager = conn.unwrap(PGConnection.class).getCopyAPI();
             List<Map<String, String>> batch;
             while (!(batch = source.nextChunk()).isEmpty()) {
-                writeSingleBatch(copyManager, copySql, batch, cols);
-                total += batch.size();
-                if (log.isDebugEnabled()) {
-                    log.debug("COPY batch flushed — batchRows={}, totalRows={}", batch.size(), total);
-                }
+                total = writeBatchAndTrackFailures(
+                        copyManager, copySql, batch, cols, jobId, total);
             }
         } catch (IOException | SQLException ex) {
             throw new MigrationException("COPY protocol error: " + ex.getMessage(), ex);
         }
         return total;
+    }
+
+    private long writeBatchAndTrackFailures(CopyManager copyManager, String copySql,
+                                            List<Map<String, String>> batch,
+                                            List<ColumnDefinition> cols,
+                                            String jobId, long totalBefore)
+            throws SQLException {
+        try {
+            writeSingleBatch(copyManager, copySql, batch, cols);
+            long newTotal = totalBefore + batch.size();
+            log.debug("COPY batch flushed — batchRows={}, totalRows={}",
+                    batch.size(), newTotal);
+            return newTotal;
+        } catch (SQLException batchEx) {
+            recordBatchAsFailed(jobId, totalBefore, batch, batchEx.getMessage());
+            throw batchEx;
+        }
+    }
+
+    private void recordBatchAsFailed(String jobId, long totalBefore,
+                                     List<Map<String, String>> batch, String error) {
+        if (jobId == null) return;
+        for (int i = 0; i < batch.size(); i++) {
+            failedRowRepository.add(jobId,
+                    new FailedRow(totalBefore + i + 1, Map.copyOf(batch.get(i)), error));
+        }
     }
 
     /**
@@ -421,13 +456,14 @@ public class PostgresDataWriteAdapter implements DataWritePort {
     private MigrationResult buildResult(MigrationTemplate template, long totalRows,
                                         long affectedRows, long elapsedMs) {
         boolean isUpdate = template.getOperation() == Operation.UPDATE;
+        long rowsFailed  = totalRows - affectedRows;
         return MigrationResult.of(
                 template.getTableName(),
                 template.getOperation().name(),
                 totalRows,
                 isUpdate ? 0 : affectedRows,
                 isUpdate ? affectedRows : 0,
-                0,
+                rowsFailed,
                 elapsedMs);
     }
 }
