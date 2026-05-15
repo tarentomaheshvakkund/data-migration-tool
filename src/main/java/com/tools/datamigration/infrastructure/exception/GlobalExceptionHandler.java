@@ -7,6 +7,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -14,6 +16,7 @@ import org.springframework.web.context.request.async.AsyncRequestNotUsableExcept
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.io.IOException;
+import java.util.stream.Collectors;
 
 /**
  * Centralized exception handler that maps all application exceptions to the
@@ -22,6 +25,10 @@ import java.io.IOException;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final String MISSING_FILE_PART_PREFIX = "Missing required file part: ";
+    private static final String MISSING_PARAM_PREFIX = "Missing required parameter: ";
+    private static final String MALFORMED_BODY_MSG = "Request body is missing or malformed";
 
     /**
      * Handles missing required request parameters with a 400 Bad Request.
@@ -32,8 +39,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
     public ResponseEntity<ApiResponse<Void>> handleMissingParam(Exception ex) {
         String msg = (ex instanceof MissingServletRequestPartException msrpe)
-                ? "Missing required file part: " + msrpe.getRequestPartName()
-                : "Missing required parameter: " + ((MissingServletRequestParameterException) ex).getParameterName();
+                ? MISSING_FILE_PART_PREFIX + msrpe.getRequestPartName()
+                : MISSING_PARAM_PREFIX + ((MissingServletRequestParameterException) ex).getParameterName();
         log.warn("Missing required request input — {}", ex.getMessage());
         return ResponseEntity
                 .badRequest()
@@ -129,5 +136,33 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.error(Constants.UNEXPECTED_ERROR_MSG));
+    }
+
+    /**
+     * Handles malformed or missing JSON request body with a 400 Bad Request.
+     *
+     * @param ex the HttpMessageNotReadableException
+     * @return 400 response
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        log.warn("Unreadable request body — {}", ex.getMessage());
+        return ResponseEntity.badRequest().body(ApiResponse.error(MALFORMED_BODY_MSG));
+    }
+
+    /**
+     * Handles {@code @Valid} / {@code @Validated} bean validation failures with a 400 Bad Request.
+     * Collects all field error messages into a single comma-separated string.
+     *
+     * @param ex the MethodArgumentNotValidException
+     * @return 400 response listing all validation violations
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException ex) {
+        String message = ex.getBindingResult().getFieldErrors().stream()
+                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
+                .collect(Collectors.joining(", "));
+        log.warn("Validation failed — {}", message);
+        return ResponseEntity.badRequest().body(ApiResponse.error(message));
     }
 }
