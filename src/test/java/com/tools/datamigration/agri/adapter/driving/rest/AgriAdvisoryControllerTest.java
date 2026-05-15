@@ -1,6 +1,5 @@
 package com.tools.datamigration.agri.adapter.driving.rest;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tools.datamigration.agri.core.domain.CropRecommendation;
 import com.tools.datamigration.agri.core.domain.DiseaseDetectionResult;
 import com.tools.datamigration.agri.core.usecase.AgriAdvisoryService;
@@ -36,8 +35,6 @@ class AgriAdvisoryControllerTest {
 
     @Mock
     private AgriAdvisoryService agriAdvisoryService;
-
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static final String VALID_SOIL_JSON =
             "{\"nitrogen\":90,\"phosphorus\":42,\"potassium\":43," +
